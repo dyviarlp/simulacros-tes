@@ -177,6 +177,37 @@
     color: white;
     box-shadow: 0 3px 10px rgba(0,86,179,0.25);
   }
+  .selector-group-label {
+    font-size: 0.75rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+    margin: 10px 0 6px 2px;
+  }
+  .exam-tab.tab-unit {
+    border-color: #0d7a5f;
+    color: #095945;
+    background: var(--card);
+  }
+  .exam-tab.tab-unit:hover { background: #e8f7f2; }
+  .exam-tab.tab-unit.active {
+    background: #0d7a5f;
+    border-color: #0d7a5f;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(13,122,95,0.28);
+  }
+  html[data-theme="dark"] .exam-tab.tab-unit {
+    border-color: #2dd4bf;
+    color: #99f6e4;
+    background: var(--card);
+  }
+  html[data-theme="dark"] .exam-tab.tab-unit:hover { background: #102a27; }
+  html[data-theme="dark"] .exam-tab.tab-unit.active {
+    background: #0f766e;
+    border-color: #2dd4bf;
+    color: #ffffff;
+  }
   .rules-banner {
     background: var(--warning-bg);
     border-left: 4px solid var(--warning);
@@ -519,10 +550,20 @@
     <p class="subtitle" style="font-size:0.8rem; margin-top:2px;">Cuestionario de Estudio y Autoevaluación • Unidades 1 a 5</p>
   </header>
 
+  <div class="selector-group-label">📚 Exámenes por Unidad (18 Test + 12 V/F · 30 preguntas por bloque)</div>
   <div class="exam-selector">
-    <button id="tab-exam1" class="exam-tab active" onclick="switchExam('exam1')">📝 Simulacro 1 (50 pregs)</button>
-    <button id="tab-exam2" class="exam-tab" onclick="switchExam('exam2')">📝 Simulacro 2 (50 pregs)</button>
-    <button id="tab-exam3" class="exam-tab" onclick="switchExam('exam3')">📝 Simulacro 3 (50 pregs)</button>
+    <button id="tab-ut1" class="exam-tab tab-unit" onclick="switchExam('ut1')">📘 UT1 · Signos Vitales (30)</button>
+    <button id="tab-ut2" class="exam-tab tab-unit" onclick="switchExam('ut2')">📘 UT2 · SVB y RCP (30)</button>
+    <button id="tab-ut3" class="exam-tab tab-unit" onclick="switchExam('ut3')">📘 UT3 · DESA (30)</button>
+    <button id="tab-ut4" class="exam-tab tab-unit" onclick="switchExam('ut4')">📘 UT4 · Triaje (30)</button>
+    <button id="tab-ut5" class="exam-tab tab-unit" onclick="switchExam('ut5')">📘 UT5 · Escena y Traslado (30)</button>
+  </div>
+
+  <div class="selector-group-label">🎯 Simulacros Completos (UT1 a UT5 mezcladas · 30 Test + 20 V/F)</div>
+  <div class="exam-selector">
+    <button id="tab-exam1" class="exam-tab active" onclick="switchExam('exam1')">📝 Simulacro 1 (50)</button>
+    <button id="tab-exam2" class="exam-tab" onclick="switchExam('exam2')">📝 Simulacro 2 (50)</button>
+    <button id="tab-exam3" class="exam-tab" onclick="switchExam('exam3')">📝 Simulacro 3 (50)</button>
     <button id="tab-random" class="exam-tab" onclick="switchExam('random')">🎲 Aleatorio (30+20)</button>
     <button id="tab-all" class="exam-tab" onclick="switchExam('all')">🔥 Repaso Global (150)</button>
   </div>
@@ -654,6 +695,29 @@ function shuffleArray(arr) {
   return copy;
 }
 
+function shuffleTestOptions(q) {
+  if (q.type !== 'test') return Object.assign({}, q);
+  const opts = q.options.slice();
+  const hasLetterRef = opts.some(o => /\b[a-d]\s+y\s+[a-d]\b/i.test(o));
+  if (hasLetterRef) return Object.assign({}, q, { options: opts });
+  const lastOpt = opts[opts.length - 1] || '';
+  const anchorLast = /^\s*(todas|ninguna)\b/i.test(lastOpt);
+  const pairs = opts.map((text, idx) => ({ text, isCorr: idx === q.correct }));
+  const mixed = anchorLast
+    ? shuffleArray(pairs.slice(0, -1)).concat(pairs.slice(-1))
+    : shuffleArray(pairs);
+  return Object.assign({}, q, {
+    options: mixed.map(p => p.text),
+    correct: mixed.findIndex(p => p.isCorr)
+  });
+}
+
+function buildUnitExam(utCode) {
+  const utTests = shuffleArray(allExams.all.filter(q => q.type === 'test' && q.ut === utCode));
+  const utVfs = shuffleArray(allExams.all.filter(q => q.type === 'vf' && q.ut === utCode));
+  return utTests.concat(utVfs).map((q, idx) => Object.assign(shuffleTestOptions(q), { id: idx + 1 }));
+}
+
 function buildRandomExam() {
   const uts = ['UT1', 'UT2', 'UT3', 'UT4', 'UT5'];
   let pickedTests = [];
@@ -665,21 +729,28 @@ function buildRandomExam() {
     pickedVfs = pickedVfs.concat(utVfs.slice(0, 4));
   });
   const combined = shuffleArray(pickedTests).concat(shuffleArray(pickedVfs));
-  return combined.map((q, idx) => Object.assign({}, q, { id: idx + 1 }));
+  return combined.map((q, idx) => Object.assign(shuffleTestOptions(q), { id: idx + 1 }));
 }
 
 function switchExam(examKey) {
   const isNewRandom = (examKey === 'random');
-  if (Object.keys(userAnswers).length > 0 && (currentExamKey !== examKey || isNewRandom || isReviewMode)) {
+  const isUnitExam = /^ut[1-5]$/.test(examKey);
+  if (Object.keys(userAnswers).length > 0 && (currentExamKey !== examKey || isNewRandom || isUnitExam || isReviewMode)) {
     const msg = isNewRandom && currentExamKey === 'random'
       ? '¿Generar un nuevo simulacro aleatorio (30 Test + 20 V/F)? Se reiniciará el progreso actual.'
-      : '¿Cambiar de simulacro? Se reiniciará el progreso de la pantalla actual.';
+      : '¿Cambiar de bloque o simulacro? Se reiniciará el progreso de la pantalla actual.';
     if (!confirm(msg)) {
       return;
     }
   }
   currentExamKey = examKey;
-  baseExamData = isNewRandom ? buildRandomExam() : allExams[currentExamKey];
+  if (isNewRandom) {
+    baseExamData = buildRandomExam();
+  } else if (isUnitExam) {
+    baseExamData = buildUnitExam(examKey.toUpperCase());
+  } else {
+    baseExamData = allExams[currentExamKey];
+  }
   quizData = baseExamData;
   userAnswers = {};
   isReviewMode = false;
@@ -931,6 +1002,11 @@ function calculateOfficialGrade() {
 function showResultsModal() {
   const results = calculateOfficialGrade();
   const titles = {
+    'ut1': '📘 Resultados: UT1 · Signos Vitales (18 Test + 12 V/F)',
+    'ut2': '📘 Resultados: UT2 · SVB y RCP (18 Test + 12 V/F)',
+    'ut3': '📘 Resultados: UT3 · DESA (18 Test + 12 V/F)',
+    'ut4': '📘 Resultados: UT4 · Triaje (18 Test + 12 V/F)',
+    'ut5': '📘 Resultados: UT5 · Escena y Traslado (18 Test + 12 V/F)',
     'exam1': '📊 Resultados: Simulacro Orientativo 1 (50 pregs)',
     'exam2': '📊 Resultados: Simulacro Orientativo 2 (50 pregs)',
     'exam3': '📊 Resultados: Simulacro Orientativo 3 (50 pregs)',
@@ -1045,6 +1121,8 @@ function resetFullQuiz() {
   if (confirm(msg)) {
     if (currentExamKey === 'random') {
       baseExamData = buildRandomExam();
+    } else if (/^ut[1-5]$/.test(currentExamKey)) {
+      baseExamData = buildUnitExam(currentExamKey.toUpperCase());
     }
     quizData = baseExamData;
     userAnswers = {};
